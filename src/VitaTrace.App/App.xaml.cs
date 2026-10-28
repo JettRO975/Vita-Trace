@@ -385,6 +385,23 @@ public partial class App : Application
         _ = _viewModel!.RefreshAsync();
         Logger.Info("主窗口与托盘已就绪");
 
+        // 接收器没有公开协议时，至少抓一次厂商接口的被动原始帧写进日志，
+        // 让用户反馈“日志里只有接口、不知道该发什么命令”时有真实数据可分析。
+        // 只读、不发送任何命令，失败只记日志，不影响主流程。
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(4000).ConfigureAwait(false);
+            var receivers = await Dispatcher.InvokeAsync(
+                () => _viewModel.Devices
+                    .Where(d => d.Device.Kind == DeviceKind.Receiver)
+                    .Select(d => d.Device)
+                    .ToList());
+            if (receivers.Count > 0)
+            {
+                new ReceiverProbe(Logger).Capture(receivers);
+            }
+        });
+
         // WPF 启动后会有一次较大的工作集峰值（XAML、字体、主题资源）。
         // 等界面稳定后交还一次工作集；长驻期间每 10 分钟做一次轻量维护。
         var startupTrim = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
