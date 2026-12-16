@@ -9,7 +9,7 @@
     <sys:String x:Key="DeviceCount">{0} devices</sys:String>
     <sys:String x:Key="DemoBadge">Demo data</sys:String>
     <sys:String x:Key="DemoTitle">Interface demo mode</sys:String>
-    <sys:String x:Key="DemoHint">These devices and percentages are examples, not real readings. Real enumeration is available; battery reading arrives in phase 4.</sys:String>
+    <sys:String x:Key="DemoHint">These devices and readings are examples. Demo data stays out of your battery history.</sys:String>
     <sys:String x:Key="Settings">Settings</sys:String>
     <sys:String x:Key="Refresh">Refresh</sys:String>
     <sys:String x:Key="Refreshing">Refreshing…</sys:String>
@@ -167,7 +167,7 @@
     <sys:String x:Key="Restore">Restore</sys:String>
     <sys:String x:Key="CloseWindow">Close</sys:String>
     <sys:String x:Key="RefreshTooltip">Refresh now (F5)</sys:String>
-    <sys:String x:Key="AppVersion">Version 1.1.2 · Release</sys:String>
+    <sys:String x:Key="AppVersion">Version 1.1.3 · Release</sys:String>
     <sys:String x:Key="FooterPhase">Nothing is uploaded; readings and history stay on this PC, errors go to the log.</sys:String>
     <sys:String x:Key="ReceiverConnected">Receiver connected</sys:String>
     <sys:String x:Key="PairedDeviceUnknown">Paired device unknown</sys:String>

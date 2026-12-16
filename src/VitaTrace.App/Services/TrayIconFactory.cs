@@ -17,6 +17,11 @@ namespace VitaTrace.App.Services;
 /// </summary>
 public static class TrayIconFactory
 {
+    private const int SmCxSmIcon = 49;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
     [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static extern bool DestroyIcon(IntPtr handle);
@@ -108,7 +113,9 @@ public static class TrayIconFactory
         var resource = System.Windows.Application.GetResourceStream(uri)
             ?? throw new InvalidOperationException("找不到托盘图标资源 Assets/VitaTrace.ico");
         using var stream = resource.Stream;
-        return new Icon(stream, 32, 32);
+        // 选择与系统托盘像素宽度匹配的图层，避免小图标被二次缩放。
+        var size = GetSystemMetrics(SmCxSmIcon);
+        return new Icon(stream, size, size);
     }
 
     public static Icon Create(bool alert)

@@ -36,6 +36,8 @@ public sealed class Sparkline : FrameworkElement
         new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender));
 
     private IReadOnlyList<BatterySample> _samples = Array.Empty<BatterySample>();
+    private DrawingGroup? _chart;
+    private Size _chartSize;
     private int _hoverIndex = -1;
 
     public Sparkline()
@@ -90,7 +92,42 @@ public sealed class Sparkline : FrameworkElement
             return;
         }
 
+        // 悬停动画只重绘指示线和提示框，坐标轴与曲线沿用上一帧的矢量绘图。
         var plot = GetPlotRect();
+        if (_chart is null || _chartSize != RenderSize)
+        {
+            _chartSize = RenderSize;
+            _chart = new DrawingGroup();
+            using var context = _chart.Open();
+            DrawChart(context, plot);
+        }
+
+        drawingContext.DrawDrawing(_chart);
+        if (_samples.Count > 1)
+        {
+            DrawHover(drawingContext, plot);
+        }
+    }
+
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.Property == StrokeProperty || e.Property == GridBrushProperty ||
+            e.Property == TextBrushProperty || e.Property == PointsProperty)
+        {
+            _chart = null;
+        }
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        _chart = null;
+        base.OnDpiChanged(oldDpi, newDpi);
+        InvalidateVisual();
+    }
+
+    private void DrawChart(DrawingContext drawingContext, Rect plot)
+    {
         DrawGrid(drawingContext, plot);
 
         if (_samples.Count == 1)
@@ -108,6 +145,8 @@ public sealed class Sparkline : FrameworkElement
         };
         linePen.Freeze();
 
+        var lastIndex = -1;
+        var continuous = true;
         var geometry = new StreamGeometry();
         using (var context = geometry.Open())
         {
@@ -119,10 +158,12 @@ public sealed class Sparkline : FrameworkElement
 
                 if (sample.Percent is null)
                 {
+                    continuous = false;
                     figureOpen = false;
                     continue;
                 }
 
+                lastIndex = i;
                 var point = new Point(x, ValueToY(sample.Percent, plot));
                 if (!figureOpen)
                 {
@@ -140,20 +181,16 @@ public sealed class Sparkline : FrameworkElement
         drawingContext.DrawGeometry(null, linePen, geometry);
 
         // 只有数据连续时才画面积，断点处不伪造“补间”。
-        if (_samples.All(s => s.Percent is not null))
+        if (continuous)
         {
-            DrawArea(drawingContext, plot, linePen);
+            DrawArea(drawingContext, plot);
         }
 
-        var last = _samples.LastOrDefault(s => s.Percent is not null);
-        if (last != default)
+        if (lastIndex >= 0)
         {
-            var index = _samples.ToList().FindLastIndex(s => s.Percent is not null);
-            var lastPoint = new Point(XForIndex(index, plot), ValueToY(last.Percent, plot));
+            var lastPoint = new Point(XForIndex(lastIndex, plot), ValueToY(_samples[lastIndex].Percent, plot));
             DrawDot(drawingContext, lastPoint, 4);
         }
-
-        DrawHover(drawingContext, plot);
     }
 
     private void DrawGrid(DrawingContext drawingContext, Rect plot)
@@ -184,7 +221,7 @@ public sealed class Sparkline : FrameworkElement
         }
     }
 
-    private void DrawArea(DrawingContext drawingContext, Rect plot, Pen linePen)
+    private void DrawArea(DrawingContext drawingContext, Rect plot)
     {
         var color = (Stroke as SolidColorBrush)?.Color ?? Colors.DodgerBlue;
         var fill = new LinearGradientBrush(
@@ -273,8 +310,8 @@ public sealed class Sparkline : FrameworkElement
 
     private Rect GetPlotRect()
     {
-        // 左侧留给 0/50/100 标签，底部留给时间标签。
-        return new Rect(28, 8, Math.Max(1, ActualWidth - 36), Math.Max(1, ActualHeight - 34));
+        // 上下留出刻度文字和端点的空间。
+        return new Rect(28, 9, Math.Max(1, ActualWidth - 38), Math.Max(1, ActualHeight - 18));
     }
 
     private double XForIndex(int index, Rect plot)
@@ -334,15 +371,19 @@ public sealed class Sparkline : FrameworkElement
             newCollection.CollectionChanged += sparkline.OnCollectionChanged;
         }
 
-        sparkline._samples = (args.NewValue as IEnumerable<BatterySample>)?.ToList()
-                             ?? new List<BatterySample>();
+        sparkline.UpdateSamples();
         sparkline._hoverIndex = -1;
-        sparkline.InvalidateVisual();
+    }
+
+    private void UpdateSamples()
+    {
+        _samples = Points as IReadOnlyList<BatterySample> ?? Points?.ToArray() ?? Array.Empty<BatterySample>();
+        _chart = null;
     }
 
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        _samples = Points?.ToList() ?? new List<BatterySample>();
+        UpdateSamples();
         if (_hoverIndex >= _samples.Count)
         {
             _hoverIndex = -1;

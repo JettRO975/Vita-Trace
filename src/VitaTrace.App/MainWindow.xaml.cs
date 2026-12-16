@@ -35,10 +35,22 @@ public partial class MainWindow : Window
     private bool _navigating;
     private string _currentPage = "Devices";
 
-    public MainWindow()
+    public MainWindow() : this(deferContent: false)
+    {
+    }
+
+    internal MainWindow(bool deferContent)
     {
         _app = (App)Application.Current;
-        InitializeComponent();
+        if (deferContent)
+        {
+            // 托盘启动只需带标题的 HWND 接收设备变化和第二实例消息，首次显示再构建界面。
+            Title = _app.Localization["AppName"];
+        }
+        else
+        {
+            InitializeComponent();
+        }
 
         Loaded += OnLoaded;
 
@@ -139,6 +151,11 @@ public partial class MainWindow : Window
     {
         if (!IsVisible)
         {
+            if (Content is null)
+            {
+                InitializeComponent();
+            }
+
             Show();
         }
 
@@ -337,7 +354,9 @@ public partial class MainWindow : Window
             _app.Localization,
             () => _app.LogFilePath);
         _settingsViewModel.CloseRequested += OnSettingsCloseRequested;
-        SettingsPage.Activate(_settingsViewModel);
+        // 首次进入时才创建设置控件，之后复用，避免启动时加载未使用的模板。
+        SettingsPage.Child ??= new SettingsView { DataContext = null };
+        ((SettingsView)SettingsPage.Child).Activate(_settingsViewModel);
     }
 
     private void LeaveSettings()
@@ -348,7 +367,7 @@ public partial class MainWindow : Window
         }
 
         _settingsViewModel.CloseRequested -= OnSettingsCloseRequested;
-        SettingsPage.Deactivate();
+        ((SettingsView)SettingsPage.Child).Deactivate();
         _settingsViewModel = null;
     }
 

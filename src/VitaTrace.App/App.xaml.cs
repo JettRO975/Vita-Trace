@@ -629,17 +629,17 @@ public partial class App : Application
 
         _viewModel.LowBatteryDetected += OnLowBatteryDetected;
 
-        _mainWindow = new MainWindow
-        {
-            DataContext = _viewModel
-        };
-        MainWindow = _mainWindow;
-
         // 开机自启时不弹窗，避免每次登录都打扰；用户点托盘图标再显示。
         var startMinimized = !_isDemo &&
                              args.Any(a =>
                                  string.Equals(a, "--autostart", StringComparison.OrdinalIgnoreCase) ||
                                  string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+
+        _mainWindow = new MainWindow(deferContent: startMinimized)
+        {
+            DataContext = _viewModel
+        };
+        MainWindow = _mainWindow;
 
         if (!startMinimized)
         {

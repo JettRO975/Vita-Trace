@@ -10,6 +10,7 @@ namespace VitaTrace.App.ViewModels;
 /// </summary>
 public sealed class DeviceItemViewModel : ObservableObject
 {
+    public const int HistoryLimit = 60;
     private readonly LocalizationService _l10n;
     private readonly Action<string, BatterySample>? _persistSample;
     private PeripheralDevice _device;
@@ -35,7 +36,7 @@ public sealed class DeviceItemViewModel : ObservableObject
         get => _index;
         set
         {
-            if (SetProperty(ref _index, value))
+            if (SetProperty(ref _index, value, nameof(Index)))
             {
                 OnPropertyChanged(nameof(NumberText));
             }
@@ -50,7 +51,10 @@ public sealed class DeviceItemViewModel : ObservableObject
 
     public string Name => _device.EffectiveName;
 
-    public string KindText => _device.Kind switch
+    // 图标和文字共用一层绑定，定时刷新替换设备对象时无需重新订阅嵌套属性。
+    public DeviceKind Kind => _device.Kind;
+
+    public string KindText => Kind switch
     {
         DeviceKind.Keyboard => _l10n["KindKeyboard"],
         DeviceKind.Mouse => _l10n["KindMouse"],
@@ -171,6 +175,9 @@ public sealed class DeviceItemViewModel : ObservableObject
         }
     }
 
+    public bool HasAdditionalHint => _device.BatteryStatus != BatteryStatus.Ok ||
+                                     !string.IsNullOrWhiteSpace(_device.Battery?.Detail);
+
     public string ModelText => string.IsNullOrWhiteSpace(_device.Model)
         ? _l10n["NotAvailable"]
         : _device.Model!;
@@ -271,7 +278,7 @@ public sealed class DeviceItemViewModel : ObservableObject
 
         var sample = new BatterySample(timestamp, percent);
         History.Add(sample);
-        while (History.Count > 60)
+        while (History.Count > HistoryLimit)
         {
             History.RemoveAt(0);
         }
@@ -285,12 +292,13 @@ public sealed class DeviceItemViewModel : ObservableObject
     /// <summary>
     /// 启动时加载持久化历史。只替换显示集合，不写回存储，避免“加载又保存”的循环。
     /// </summary>
-    public void LoadHistory(IEnumerable<BatterySample> samples)
+    public void LoadHistory(IReadOnlyList<BatterySample> samples)
     {
         History.Clear();
-        foreach (var sample in samples.OrderBy(s => s.Timestamp).TakeLast(60))
+        // IHistoryStore 已按时间升序返回采样，避免在界面线程重复排序。
+        for (var i = Math.Max(0, samples.Count - HistoryLimit); i < samples.Count; i++)
         {
-            History.Add(sample);
+            History.Add(samples[i]);
         }
 
         OnPropertyChanged(nameof(HasHistory));

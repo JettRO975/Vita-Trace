@@ -62,7 +62,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             StatusMessage = exception.Message;
         };
 
-        _l10n.LanguageChanged += (_, _) => OnLanguageChanged();
+        _l10n.LanguageChanged += OnLanguageChanged;
 
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -89,7 +89,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => _selectedDevice;
         set
         {
-            if (SetProperty(ref _selectedDevice, value))
+            if (SetProperty(ref _selectedDevice, value, nameof(SelectedDevice)))
             {
                 if (_isRenaming && value is null)
                 {
@@ -99,7 +99,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(HasSelection));
                 OnPropertyChanged(nameof(EmptyTitle));
                 OnPropertyChanged(nameof(EmptyHint));
-                TrayStateChanged?.Invoke(this, EventArgs.Empty);
             }
         }
     }
@@ -109,7 +108,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => _isRefreshing;
         private set
         {
-            if (SetProperty(ref _isRefreshing, value))
+            if (SetProperty(ref _isRefreshing, value, nameof(IsRefreshing)))
             {
                 OnPropertyChanged(nameof(RefreshButtonText));
             }
@@ -121,7 +120,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string? StatusMessage
     {
         get => _statusMessage;
-        private set => SetProperty(ref _statusMessage, value);
+        private set => SetProperty(ref _statusMessage, value, nameof(StatusMessage));
     }
 
     public bool HasDevices => Devices.Count > 0;
@@ -131,13 +130,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool IsRenaming
     {
         get => _isRenaming;
-        private set => SetProperty(ref _isRenaming, value);
+        private set => SetProperty(ref _isRenaming, value, nameof(IsRenaming));
     }
 
     public string EditingName
     {
         get => _editingName;
-        set => SetProperty(ref _editingName, value);
+        set => SetProperty(ref _editingName, value, nameof(EditingName));
     }
 
     public string DeviceCountText => _l10n.Format("DeviceCount", Devices.Count);
@@ -274,7 +273,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         TrayStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void OnLanguageChanged()
+    private void OnLanguageChanged(object? sender, EventArgs e)
     {
         foreach (var device in Devices)
         {
@@ -299,6 +298,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        _l10n.LanguageChanged -= OnLanguageChanged;
         _timer.Stop();
         _timer.Tick -= OnTimerTick;
     }
@@ -316,24 +316,29 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void MergeDevices(IReadOnlyList<PeripheralDevice> devices)
     {
-        var selectedId = SelectedDevice?.Device.Id;
+        var selection = SelectedDevice;
+        var previousCount = Devices.Count;
+        var settings = _settingsProvider();
         var existing = Devices.ToDictionary(d => d.Device.Id, StringComparer.OrdinalIgnoreCase);
-        var merged = new List<DeviceItemViewModel>(devices.Count);
-
-        foreach (var device in devices)
+        var index = 0;
+        // 接收器排在最后，同类设备保持枚举顺序。复用已有行，刷新时保留选中项和滚动位置。
+        foreach (var device in devices.OrderBy(d => d.Kind == DeviceKind.Receiver))
         {
             if (existing.TryGetValue(device.Id, out var item))
             {
-                item.Update(device, _settingsProvider());
+                item.Update(device, settings);
+                if (!ReferenceEquals(Devices[index], item))
+                {
+                    Devices.Move(Devices.IndexOf(item), index);
+                }
             }
             else
             {
-                var settings = _settingsProvider();
                 item = new DeviceItemViewModel(
                     device,
                     settings,
                     _l10n,
-                    persistSample: (id, sample) => _history.Append(id, sample));
+                    persistSample: _history.Append);
 
                 if (IsDemo)
                 {
@@ -344,41 +349,33 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                     // 设备 ID 在重启后保持稳定，历史才能在下次启动时接上。
                     item.LoadHistory(_history.GetSamples(
                         device.Id,
-                        DateTimeOffset.Now.AddDays(-settings.HistoryRetentionDays)));
+                        DateTimeOffset.Now.AddDays(-settings.HistoryRetentionDays),
+                        DeviceItemViewModel.HistoryLimit));
                 }
+
+                Devices.Insert(index, item);
             }
 
-            merged.Add(item);
+            item.Index = ++index;
         }
 
-        // 接收器是“通道”而不是用户最关心的外设，统一排到列表末尾；
-        // 首次进入时优先选中真正有电量的设备，避免一打开就是接收器的空圆环。
-        var ordered = merged
-            .OrderBy(d => d.Device.Kind == DeviceKind.Receiver ? 1 : 0)
-            .ToList();
-
-        Devices.Clear();
-        for (var i = 0; i < ordered.Count; i++)
+        while (Devices.Count > index)
         {
-            var item = ordered[i];
-            item.Index = i + 1;
-            Devices.Add(item);
+            Devices.RemoveAt(Devices.Count - 1);
         }
 
-        var selection = selectedId is null
-            ? null
-            : ordered.FirstOrDefault(d => string.Equals(d.Device.Id, selectedId, StringComparison.OrdinalIgnoreCase));
+        SelectedDevice = selection is not null && Devices.Contains(selection)
+            ? selection
+            : Devices.FirstOrDefault(d => d.HasPercent) ?? Devices.FirstOrDefault();
 
-        SelectedDevice = selection
-            ?? ordered.FirstOrDefault(d => d.HasPercent)
-            ?? ordered.FirstOrDefault();
-
-        OnPropertyChanged(nameof(HasDevices));
-        OnPropertyChanged(nameof(DeviceCountText));
-        OnPropertyChanged(nameof(DeviceBadgeText));
-        OnPropertyChanged(nameof(EmptyTitle));
-        OnPropertyChanged(nameof(EmptyHint));
-        TrayStateChanged?.Invoke(this, EventArgs.Empty);
+        if (Devices.Count != previousCount)
+        {
+            OnPropertyChanged(nameof(HasDevices));
+            OnPropertyChanged(nameof(DeviceCountText));
+            OnPropertyChanged(nameof(DeviceBadgeText));
+            OnPropertyChanged(nameof(EmptyTitle));
+            OnPropertyChanged(nameof(EmptyHint));
+        }
     }
 
     /// <summary>

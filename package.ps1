@@ -1,9 +1,14 @@
 param(
-    [string]$Version = '1.1.2'
+    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [string]$Version = '1.1.3'
 )
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+$projectVersion = ([xml](Get-Content -LiteralPath (Join-Path $root 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+if ($Version -ne $projectVersion) {
+    throw "Package version $Version does not match project version $projectVersion."
+}
 
 # Build a self-contained single-file exe, then stage a portable folder and zip.
 & (Join-Path $root 'build.ps1') -Configuration Release -Publish
@@ -28,9 +33,15 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
 Copy-Item -LiteralPath $exe -Destination $stage
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $stage
-Copy-Item -LiteralPath (Join-Path $root 'assets') -Destination $stage -Recurse
-Copy-Item -LiteralPath (Join-Path $root 'packaging\install.ps1') -Destination $stage
-Copy-Item -LiteralPath (Join-Path $root 'packaging\uninstall.ps1') -Destination $stage
+$assets = New-Item -ItemType Directory -Path (Join-Path $stage 'assets') -Force
+Copy-Item -LiteralPath (Join-Path $root 'assets\main-demo.png') -Destination $assets.FullName
+
+# Local release helpers are optional in a clean source checkout.
+$install = Join-Path $root 'packaging\install.ps1'
+$uninstall = Join-Path $root 'packaging\uninstall.ps1'
+if ((Test-Path -LiteralPath $install) -and (Test-Path -LiteralPath $uninstall)) {
+    Copy-Item -LiteralPath $install, $uninstall -Destination $stage
+}
 
 # Keep the portable package small: no PDBs, no build cache, no user data.
 if (Test-Path $zip) {

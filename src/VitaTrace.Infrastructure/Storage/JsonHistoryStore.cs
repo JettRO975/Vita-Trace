@@ -1,8 +1,6 @@
-using System.Text;
 using System.Text.Json;
 using VitaTrace.Core.Abstractions;
 using VitaTrace.Core.Models;
-using VitaTrace.Infrastructure.Storage;
 
 namespace VitaTrace.Infrastructure.Storage;
 
@@ -19,11 +17,6 @@ namespace VitaTrace.Infrastructure.Storage;
 /// </summary>
 public sealed class JsonHistoryStore : IHistoryStore
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = false
-    };
-
     private readonly string _path;
     private readonly IAppLogger _logger;
     private readonly object _gate = new();
@@ -38,7 +31,7 @@ public sealed class JsonHistoryStore : IHistoryStore
         _logger = logger ?? NullLogger.Instance;
     }
 
-    public IReadOnlyList<BatterySample> GetSamples(string deviceId, DateTimeOffset since)
+    public IReadOnlyList<BatterySample> GetSamples(string deviceId, DateTimeOffset since, int maxCount = int.MaxValue)
     {
         lock (_gate)
         {
@@ -48,10 +41,15 @@ public sealed class JsonHistoryStore : IHistoryStore
                 return Array.Empty<BatterySample>();
             }
 
-            return samples
-                .Where(s => s.Timestamp >= since)
-                .OrderBy(s => s.Timestamp)
-                .ToList();
+            // 内部始终按时间排序，图表只需复制末尾的几十个点。
+            var count = 0;
+            while (count < maxCount && count < samples.Count &&
+                   samples[samples.Count - 1 - count].Timestamp >= since)
+            {
+                count++;
+            }
+
+            return samples.GetRange(samples.Count - count, count);
         }
     }
 
@@ -66,7 +64,14 @@ public sealed class JsonHistoryStore : IHistoryStore
                 _data[deviceId] = samples;
             }
 
-            samples.Add(sample);
+            // 系统时钟回拨或延迟读数也要保持有序，同一时间的采样保持原顺序。
+            var index = samples.Count;
+            while (index > 0 && samples[index - 1].Timestamp > sample.Timestamp)
+            {
+                index--;
+            }
+
+            samples.Insert(index, sample);
             SaveLocked();
         }
     }
@@ -105,8 +110,8 @@ public sealed class JsonHistoryStore : IHistoryStore
 
         try
         {
-            var json = File.ReadAllText(_path, Encoding.UTF8);
-            var file = JsonSerializer.Deserialize<HistoryFile>(json, JsonOptions);
+            using var input = File.OpenRead(_path);
+            var file = JsonSerializer.Deserialize<HistoryFile>(input);
             if (file?.Devices is null)
             {
                 return;
@@ -114,11 +119,16 @@ public sealed class JsonHistoryStore : IHistoryStore
 
             foreach (var pair in file.Devices)
             {
-                var samples = pair.Value
-                    .Where(s => s.Percent is null or >= 0 and <= 100)
-                    .Select(s => new BatterySample(s.Timestamp, s.Percent))
-                    .OrderBy(s => s.Timestamp)
-                    .ToList();
+                var samples = pair.Value;
+                samples.RemoveAll(s => s.Percent is < 0 or > 100);
+                for (var i = 1; i < samples.Count; i++)
+                {
+                    if (samples[i - 1].Timestamp > samples[i].Timestamp)
+                    {
+                        samples = samples.OrderBy(s => s.Timestamp).ToList();
+                        break;
+                    }
+                }
 
                 if (samples.Count > 0)
                 {
@@ -159,20 +169,44 @@ public sealed class JsonHistoryStore : IHistoryStore
                 Directory.CreateDirectory(directory);
             }
 
-            var file = new HistoryFile
-            {
-                Version = 1,
-                Devices = _data.ToDictionary(
-                    pair => pair.Key,
-                    pair => pair.Value
-                        .Select(s => new SampleDto { Timestamp = s.Timestamp, Percent = s.Percent })
-                        .ToList(),
-                    StringComparer.OrdinalIgnoreCase)
-            };
-
-            var json = JsonSerializer.Serialize(file, JsonOptions);
+            // 持锁期间直接写入原有的 v1 格式。分批刷出，避免为每个采样装箱或缓冲整个文件。
             var temp = _path + ".tmp";
-            File.WriteAllText(temp, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            using (var output = File.Create(temp))
+            using (var writer = new Utf8JsonWriter(output))
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber(nameof(HistoryFile.Version), 1);
+                writer.WriteStartObject(nameof(HistoryFile.Devices));
+                foreach (var (id, samples) in _data)
+                {
+                    writer.WriteStartArray(id);
+                    foreach (var sample in samples)
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString(nameof(BatterySample.Timestamp), sample.Timestamp);
+                        if (sample.Percent is int percent)
+                        {
+                            writer.WriteNumber(nameof(BatterySample.Percent), percent);
+                        }
+                        else
+                        {
+                            writer.WriteNull(nameof(BatterySample.Percent));
+                        }
+
+                        writer.WriteEndObject();
+                        if (writer.BytesPending >= 16 * 1024)
+                        {
+                            writer.Flush();
+                        }
+                    }
+
+                    writer.WriteEndArray();
+                }
+
+                writer.WriteEndObject();
+                writer.WriteEndObject();
+            }
+
             File.Move(temp, _path, overwrite: true);
         }
         catch (Exception ex)
@@ -186,13 +220,6 @@ public sealed class JsonHistoryStore : IHistoryStore
     {
         public int Version { get; set; } = 1;
 
-        public Dictionary<string, List<SampleDto>> Devices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    }
-
-    private sealed class SampleDto
-    {
-        public DateTimeOffset Timestamp { get; set; }
-
-        public int? Percent { get; set; }
+        public Dictionary<string, List<BatterySample>> Devices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 }

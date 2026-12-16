@@ -8,8 +8,8 @@ namespace VitaTrace.Core.Abstractions;
 /// </summary>
 public interface IHistoryStore
 {
-    /// <summary>读取指定设备在 since 之后的采样点，按时间升序返回副本。</summary>
-    IReadOnlyList<BatterySample> GetSamples(string deviceId, DateTimeOffset since);
+    /// <summary>按时间升序返回副本。指定上限时只读取最近的采样点。</summary>
+    IReadOnlyList<BatterySample> GetSamples(string deviceId, DateTimeOffset since, int maxCount = int.MaxValue);
 
     /// <summary>追加一个采样点。实现应保证线程安全与原子落盘。</summary>
     void Append(string deviceId, BatterySample sample);
@@ -27,7 +27,7 @@ public sealed class NullHistoryStore : IHistoryStore
     {
     }
 
-    public IReadOnlyList<BatterySample> GetSamples(string deviceId, DateTimeOffset since)
+    public IReadOnlyList<BatterySample> GetSamples(string deviceId, DateTimeOffset since, int maxCount = int.MaxValue)
         => Array.Empty<BatterySample>();
 
     public void Append(string deviceId, BatterySample sample)

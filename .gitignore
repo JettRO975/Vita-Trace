@@ -29,6 +29,12 @@ artifacts/
 *.pvk
 secrets/
 cert/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*_wpftmp.csproj
 
 # 本机数据（正常运行时会写到 %LOCALAPPDATA%\VitaTrace，此处仅防误提交）
 data/

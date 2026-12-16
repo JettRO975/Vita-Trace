@@ -66,18 +66,11 @@ public sealed class TrayService : IDisposable
         _deviceHeader = new MenuItem { IsEnabled = false };
         _refreshItem = new MenuItem
         {
-            Header = CreateMenuHeader(
-                "M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4,7.58 4,12 C4,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.83,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z",
-                refreshText,
-                out _refreshText,
-                filled: true)
+            Header = CreateMenuHeader("Icon.Refresh", refreshText, out _refreshText)
         };
         _exitItem = new MenuItem
         {
-            Header = CreateMenuHeader(
-                "M8,1.5 L8,7.5 M4.2,3.5 A6,6 0 1 0 11.8,3.5",
-                exitText,
-                out _exitText)
+            Header = CreateMenuHeader("Icon.Power", exitText, out _exitText)
         };
 
         _refreshItem.Click += (_, _) => RefreshRequested?.Invoke(this, EventArgs.Empty);
@@ -169,6 +162,12 @@ public sealed class TrayService : IDisposable
             if (_entries.TryGetValue(device.Id, out var existing))
             {
                 var iconChanged = existing.Number != device.Number || existing.Percent != device.Percent;
+                // 提示文本只依赖编号、名称和电量。未变化时无需再次通知 Shell、遍历通知区域。
+                if (!iconChanged && existing.Name == device.Name && existing.Added)
+                {
+                    continue;
+                }
+
                 existing.DeviceId = device.Id;
                 existing.Promoted = true;
                 existing.Number = device.Number;
@@ -514,34 +513,12 @@ public sealed class TrayService : IDisposable
         return IntPtr.Zero;
     }
 
-    private static object CreateMenuHeader(
-        string geometry,
-        string text,
-        out TextBlock label,
-        bool filled = false)
+    private static object CreateMenuHeader(string iconKey, string text, out TextBlock label)
     {
-        var icon = new Path
-        {
-            Data = Geometry.Parse(geometry),
-            Width = 16,
-            Height = 16,
-            Stretch = Stretch.Uniform,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-
-        if (filled)
-        {
-            // Material 的 refresh 路径是填充图形，直接填充比描边更清晰。
-            icon.SetResourceReference(Shape.FillProperty, "TextPrimaryBrush");
-        }
-        else
-        {
-            icon.StrokeThickness = 1.6;
-            icon.StrokeStartLineCap = PenLineCap.Round;
-            icon.StrokeEndLineCap = PenLineCap.Round;
-            icon.StrokeLineJoin = PenLineJoin.Round;
-            icon.SetResourceReference(Shape.StrokeProperty, "TextPrimaryBrush");
-        }
+        var icon = new Path();
+        icon.SetResourceReference(FrameworkElement.StyleProperty, "LineIcon");
+        icon.SetResourceReference(Path.DataProperty, iconKey);
+        icon.SetResourceReference(Shape.StrokeProperty, "TextPrimaryBrush");
 
         label = new TextBlock
         {

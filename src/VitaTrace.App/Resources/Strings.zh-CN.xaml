@@ -9,7 +9,7 @@
     <sys:String x:Key="DeviceCount">共 {0} 个设备</sys:String>
     <sys:String x:Key="DemoBadge">演示数据</sys:String>
     <sys:String x:Key="DemoTitle">当前为界面演示模式</sys:String>
-    <sys:String x:Key="DemoHint">这些是示例设备与示例电量，不是真实读数。真实模式已接入设备枚举，电量读取在第四阶段。</sys:String>
+    <sys:String x:Key="DemoHint">这里显示的是示例设备和电量。演示数据不会写入你的电量历史。</sys:String>
     <sys:String x:Key="Settings">设置</sys:String>
     <sys:String x:Key="Refresh">刷新</sys:String>
     <sys:String x:Key="Refreshing">正在刷新…</sys:String>
@@ -167,7 +167,7 @@
     <sys:String x:Key="Restore">还原</sys:String>
     <sys:String x:Key="CloseWindow">关闭</sys:String>
     <sys:String x:Key="RefreshTooltip">立即刷新（F5）</sys:String>
-    <sys:String x:Key="AppVersion">版本 1.1.2 · 正式版</sys:String>
+    <sys:String x:Key="AppVersion">版本 1.1.3 · 正式版</sys:String>
     <sys:String x:Key="FooterPhase">数据不会上传；电量与历史保存在本机，异常写入日志。</sys:String>
     <sys:String x:Key="ReceiverConnected">接收器已连接</sys:String>
     <sys:String x:Key="PairedDeviceUnknown">配对外设未知</sys:String>
